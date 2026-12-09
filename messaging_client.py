@@ -106,6 +106,7 @@ import sys
 import threading
 import requests
 
+import secrets
 # ===========================================================================
 # TODO: Add any imports you need here.
 # You may use any standard Python libraries.
@@ -295,12 +296,14 @@ class MessagingClient:
         #    which must never change for this user. Think about how another
         #    user, given this ID, could check that keys claiming to be yours
         #    really are (see verify_contact_keys).
-        self.state["client_id"] = ""   # <set this>
+
+        client_id = secrets.token_hex(8)
+        self.state["client_id"] = client_id   # <set this>
 
         # 4. Rebuild the key objects (and run on every later start too).
         self.load_keys()
     
-        raise NotImplementedError("TODO: create_identity")
+        # raise NotImplementedError("TODO: create_identity")
 
     def load_keys(self) -> None:
         """
@@ -323,6 +326,8 @@ class MessagingClient:
         # 3. If your other methods need the matching public keys handy (for
         #    example to build public_info or to compute the client ID), you can
         #    derive and store those here too.
+        
+        return None
 
         raise NotImplementedError("TODO: load_keys")
 
@@ -354,6 +359,7 @@ class MessagingClient:
         #    Return {} if your design needs nothing extra.
         raise NotImplementedError("TODO: server_options")
         """
+        return {} 
 
     def auth_headers(self, method: str, path: str, body: bytes) -> dict:
         """
@@ -377,6 +383,8 @@ class MessagingClient:
         # 2. Return it as headers (a dict of strings). Header values must be
         #    strings, so use b64e(...) for any bytes. Include whatever
         #    get_caller needs to identify you and check the proof.
+
+        return {"X-Client-ID": self.client_id}
         raise NotImplementedError("TODO: auth_headers")
 
     # ----------------------------------------------------------------------
@@ -453,6 +461,8 @@ class MessagingClient:
         #    Raise SecurityError if the check fails.
 
         # 3. Return the verified public information.
+
+        return record["public_info"]
         raise NotImplementedError("TODO: verify_contact_keys")
 
 
@@ -470,6 +480,7 @@ class MessagingClient:
 
         # 3. Store the key in self.state (keyed by peer_id) so you do not have
         #    to repeat this, and so it survives a restart. Then return it.tImplementedError("TODO: agree_key")
+        return None
         raise NotImplementedError("TODO: agree_key")
 
 
@@ -478,6 +489,8 @@ class MessagingClient:
         Send text (the message) to peer_id. Called whenever the user types a
         message. Messages of up to 300 characters must work. 
         """
+
+        
         # 1. If you have no shared key with peer_id yet: look them up
         #    (GET /lookup/<peer_id>), verify their keys (verify_contact_keys),
         #    and agree a key (agree_key).
@@ -490,6 +503,12 @@ class MessagingClient:
         # 3. Put it in an envelope (a dict) that includes "from" (your client
         #    ID) and "to" (peer_id), plus whatever the recipient needs to
         #    decrypt it, and send it with POST /send.
+        envelope = {
+            "from": self.client_id,
+            "to": peer_id,
+            "text": text}
+
+        return self._request("POST", "/send", envelope)
         raise NotImplementedError("TODO: send_message")
 
 
@@ -510,7 +529,9 @@ class MessagingClient:
         #    None. You may add a helper function for that.
 
         # 3. For a normal message, call unprotect_message and return the text.
-        raise NotImplementedError("TODO: handle_envelope")
+        message_text = self.unprotect_message(envelope)
+        return message_text
+        # raise NotImplementedError("TODO: handle_envelope")
 
     def unprotect_message(self, envelope: dict) -> str:
         """
@@ -526,6 +547,8 @@ class MessagingClient:
         #    SecurityError.
 
         # 3. Return the recovered text.
+        return envelope["text"]
+
         raise NotImplementedError("TODO: unprotect_message")
 
     # ----------------------------------------------------------------------

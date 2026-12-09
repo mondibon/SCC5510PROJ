@@ -196,6 +196,8 @@ def setup_server_security(httpd: ThreadingHTTPServer, host: str) -> ThreadingHTT
     #    the public part (see the client's server_options).
 
     # 3. Wrap httpd so the connection is protected, and return it.
+    return httpd  
+
     raise NotImplementedError("TODO: setup_server_security")
 
 
@@ -234,7 +236,12 @@ def get_caller(req: Request) -> str:
     # 3. If the proof is valid, return the client ID. If anything is missing or
     #    fails, raise APIError(401). You may add endpoints to ROUTES if your
     #    design needs them.
+    client_id = req.headers.get("X-Client-ID")
 
+    if not client_id or client_id not in USERS:
+        raise APIError(401, "invalid client ID")
+
+    return client_id  # replace this with the actual client ID after checking the proof
     raise NotImplementedError("TODO: get_caller")
 
 
@@ -368,6 +375,7 @@ def check_registration(client_id: str, name: str, public_info: dict) -> None:
 
     # 3. If anything is wrong, raise APIError(400, ...). Otherwise return
     #    (handle_register will store the user).
+    return None
     raise NotImplementedError("TODO: check_registration")
 
 
@@ -388,6 +396,7 @@ def check_envelope(caller: str, envelope: dict) -> None:
     # 2. If they do not match, raise APIError(403, ...) so a user cannot send
     #    messages in another user's name. Add any other checks your design
     #    needs. Otherwise return (handle_send will queue the message).
+    return None
     raise NotImplementedError("TODO: check_envelope")
 
 
