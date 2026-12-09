@@ -107,6 +107,12 @@ import threading
 import requests
 
 import secrets
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+#temp key 
+
+STATIC_KEY = b"12345678901234567890123456789012"
 # ===========================================================================
 # TODO: Add any imports you need here.
 # You may use any standard Python libraries.
@@ -508,6 +514,8 @@ class MessagingClient:
             "to": peer_id,
             "text": text}
 
+        envelope = self.protect_message(peer_id, text)
+
         return self._request("POST", "/send", envelope)
         raise NotImplementedError("TODO: send_message")
 
@@ -531,23 +539,57 @@ class MessagingClient:
         # 3. For a normal message, call unprotect_message and return the text.
         message_text = self.unprotect_message(envelope)
         return message_text
-        # raise NotImplementedError("TODO: handle_envelope")
+    
+        raise NotImplementedError("TODO: handle_envelope")
+
+    def protect_message(self, peer_id: str, text: str) -> dict:
+
+        aesgcm = AESGCM(STATIC_KEY)
+        # Generate a random 12-byte nonce for AES-GCM. Never reuse a nonce with the same key.
+        nonce = os.urandom(12)
+        # 1. Look up the shared key for peer_id in self.state. If you have no
+        #    key for them, raise SecurityError.
+        
+        plaintext_bytes = text.encode("utf-8")
+        aad = f"from={self.client_id},to={peer_id}".encode("utf-8")
+        # 2. Encrypt and authenticate the text with that key.
+        ciphertext = aesgcm.encrypt(nonce, plaintext_bytes, aad)
+
+        # 3. Return the envelope as a dict.
+        envelope = {
+            "from": self.client_id,
+            "to": peer_id,
+            "nonce": nonce.hex(),
+            "ciphertext": ciphertext.hex()
+        }
+
+        return envelope
+
+        raise NotImplementedError("TODO: protect_message")
 
     def unprotect_message(self, envelope: dict) -> str:
         """
         Recover the text from a message envelope. Return the text only if every
         check passes; otherwise raise SecurityError. 
         """
+        
         # 1. Find the shared key for the sender ("from"). If you have no key for
         #    them, this message cannot be for an agreed conversation: raise
         #    SecurityError.
-
+        aesgcm = AESGCM(STATIC_KEY)
         # 2. Decrypt and check the message with that key. If the authentication
         #    check fails (the message was changed in transit), raise
         #    SecurityError.
-
+        try:
+            nonce = bytes.fromhex(envelope["nonce"])
+            ciphertext = bytes.fromhex(envelope["ciphertext"])
+            aad = f"from={envelope['from']},to={envelope['to']}".encode("utf-8")
+            plaintext_bytes = aesgcm.decrypt(nonce, ciphertext, aad)
+            return plaintext_bytes.decode("utf-8")
+        except (InvalidTag, KeyError, ValueError) as e:
+            raise SecurityError(f"message authentication failed: {e}")
+            
         # 3. Return the recovered text.
-        return envelope["text"]
 
         raise NotImplementedError("TODO: unprotect_message")
 

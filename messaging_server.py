@@ -307,9 +307,10 @@ def handle_send(req: Request) -> dict:
     Authenticates the caller (get_caller), checks the envelope is allowed
     (check_envelope), then queues it for the recipient to collect later. The
     server only relays the envelope; it cannot read an encrypted message."""
-
+    
     caller = get_caller(req)
     envelope = req.body
+    print(envelope)
     check_envelope(caller, envelope)
     recipient = envelope.get("to")
     with LOCK:
