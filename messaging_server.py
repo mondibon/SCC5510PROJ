@@ -91,6 +91,10 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import time
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric import ed25519
+
 # ===========================================================================
 # TODO: Add any imports you need here.
 # You may use any standard Python libraries.
@@ -229,17 +233,52 @@ def get_caller(req: Request) -> str:
     # 1. Read the proof the client put in req.headers (see auth_headers), and
     #    the client ID it claims to be.
 
+    client_id = req.headers.get("X-Client-ID")
+    timestamp_str = req.headers.get("X-Timestamp")
+    signature_b64 = req.headers.get("X-Signature")
+
+    if not client_id or not timestamp_str or not signature_b64:
+        raise APIError(401, "missing authentication headers")
+
+    try:
+        timestamp = int(timestamp_str)
+        if abs(time.time() - timestamp) > 300:  # Allow a 60-second window for clock skew
+            raise APIError(401, "Request timestamp is expired or out of bounds")
+    except ValueError:
+        raise APIError(401, "invalid timestamp format")
+    
     # 2. Look up that user's registered public information in USERS, and check
     #    the proof against it. Think about what stops someone replaying a copy
     #    of an earlier request. Hold LOCK while reading shared state.
+    with LOCK:
+        user_record = USERS.get(client_id)
+        if not user_record:
+            raise APIError(401, "unknown client ID")
+
+        public_info = user_record.get("public_info", user_record)
+        signature_public_b64 = public_info.get("signature_public_key")
+
+    if not signature_public_b64:
+        raise APIError(401, "missing signature public key in public info")
+
+    body = req.get_data() if hasattr(req, 'get_data') else (req.body or b"")
+    path = req.path.encode("utf-8")
+    method = req.method.upper()
+
+    msg_to_verify = f"{method}:{path}:{timestamp_str}".encode("utf-8") + b":" + body
 
     # 3. If the proof is valid, return the client ID. If anything is missing or
     #    fails, raise APIError(401). You may add endpoints to ROUTES if your
     #    design needs them.
-    client_id = req.headers.get("X-Client-ID")
 
-    if not client_id or client_id not in USERS:
-        raise APIError(401, "invalid client ID")
+    try:
+        signature_public_bytes = base64.b64decode(signature_public_b64)
+        signature = base64.b64decode(signature_b64)
+
+        public_key = ed25519.Ed25519PublicKey.from_public_bytes(signature_public_bytes)
+        public_key.verify(signature, msg_to_verify)
+    except (InvalidSignature, Exception):
+        raise APIError(401, "invalid signature or corrupted authentication headers")
 
     return client_id  # replace this with the actual client ID after checking the proof
     raise NotImplementedError("TODO: get_caller")

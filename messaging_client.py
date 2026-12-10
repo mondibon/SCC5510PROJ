@@ -112,6 +112,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.asymmetric import x25519, ed25519
 from cryptography.hazmat.primitives import serialization, hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+import hashlib
+import time
 
 #temp key 
 
@@ -298,11 +300,6 @@ class MessagingClient:
         self.sign_private_key = ed25519.Ed25519PrivateKey.generate()
         self.sign_public_key = self.sign_private_key.public_key()
 
-        # 2. Store everything in self.state as JSON-friendly values.
-        #    Private keys are saved as base64 text with b64e(...) and rebuilt
-        #    by load_keys. 
-        # public_info holds ONLY public values: it is sent to the server and to other users.
-
         # Extract raw bytes for serialization
         dh_pub_bytes = self.dh_public_key.public_bytes(
             encoding=serialization.Encoding.Raw,
@@ -326,6 +323,11 @@ class MessagingClient:
             encryption_algorithm=serialization.NoEncryption()
         )
 
+        # 2. Store everything in self.state as JSON-friendly values.
+        #    Private keys are saved as base64 text with b64e(...) and rebuilt
+        #    by load_keys. 
+        # public_info holds ONLY public values: it is sent to the server and to other users.
+
         self.public_info = {"dh_public_key": b64e(dh_pub_bytes), "sign_public_key": b64e(sign_pub_bytes)}
 
         self.state.update({
@@ -340,6 +342,8 @@ class MessagingClient:
         #    which must never change for this user. Think about how another
         #    user, given this ID, could check that keys claiming to be yours
         #    really are (see verify_contact_keys).
+
+        client_id = hashlib.sha256(dh_pub_bytes).hexdigest()[:16]  # Example: derive client ID from public key (SR4)
 
         self.state["client_id"] = client_id   # <set this>
 
@@ -433,11 +437,17 @@ class MessagingClient:
         #    long-term key(s) loaded in load_keys. Think about what stops
         #    someone replaying a copy of it later.
 
+        timestamp = str(int(time.time()))
+        msg_to_sign = f"{method.upper()}:{path}:{timestamp}".encode("utf-8") + b":" + body
+        signature = self.sign_private_key.sign(msg_to_sign)
+
         # 2. Return it as headers (a dict of strings). Header values must be
         #    strings, so use b64e(...) for any bytes. Include whatever
         #    get_caller needs to identify you and check the proof.
 
-        return {"X-Client-ID": self.client_id}
+        return {"X-Client-ID": self.client_id,
+                "X-Timestamp": timestamp,
+                "X-Signature": base64.b64encode(signature).decode("utf-8")}
         raise NotImplementedError("TODO: auth_headers")
 
     # ----------------------------------------------------------------------
@@ -509,13 +519,27 @@ class MessagingClient:
         """
         # 1. Pull the public information out of the record.
 
+        public_info = record.get("public_info", record)
+
         # 2. Check it really belongs to peer_id. Think about how peer_id relates
         #    to the keys (this is the check you designed in create_identity).
         #    Raise SecurityError if the check fails.
 
+        sign_pub_b64 = public_info.get("sign_public_key")
+        if not sign_pub_b64:
+            raise SecurityError(f"Missing signing public key in record for peer '{peer_id}'")
+
+        sign_public_bytes = base64.b64decode(sign_pub_b64)
+
+        expected_peer_id = hashlib.sha256(sign_public_bytes).hexdigest()[:16]
+
+        if expected_peer_id != peer_id:
+            raise SecurityError(f"Peer ID mismatch: expected '{expected_peer_id}', got '{peer_id}'")
+
         # 3. Return the verified public information.
 
-        return record["public_info"]
+        return public_info
+    
         raise NotImplementedError("TODO: verify_contact_keys")
 
 
