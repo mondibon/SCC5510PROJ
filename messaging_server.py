@@ -310,7 +310,6 @@ def handle_send(req: Request) -> dict:
     
     caller = get_caller(req)
     envelope = req.body
-    print(envelope)
     check_envelope(caller, envelope)
     recipient = envelope.get("to")
     with LOCK:
