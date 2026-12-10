@@ -94,6 +94,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import time
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import ed25519
+import hashlib
 
 # ===========================================================================
 # TODO: Add any imports you need here.
@@ -409,8 +410,30 @@ def check_registration(client_id: str, name: str, public_info: dict) -> None:
     # 1. Check public_info is well formed (the fields your clients expect are
     #    present and the right type).
 
+    if not isinstance(public_info, dict):
+        raise APIError(400, "public_info must be a dictionary")
+
+    signature_public_b64 = public_info.get("sign_public_key")
+    dh_public_b64 = public_info.get("dh_public_key")
+
+    if not signature_public_b64 or not isinstance(signature_public_b64, str):
+        raise APIError(400, "Missing or invalid 'signature_public_key' in public_info")
+
+    if not dh_public_b64 or not isinstance(dh_public_b64, str):
+        raise APIError(400, "Missing or invalid 'dh_pub' in public_info")
+
     # 2. Check it really belongs to client_id: the same relationship between
     #    the ID and the keys that a client checks in verify_contact_keys.
+
+    try:
+        signature_public_bytes = base64.b64decode(signature_public_b64)
+    except Exception:
+        raise APIError(400, "Invalid Base64 encoding in 'signature_public_key'")
+
+    expected_id = hashlib.sha256(signature_public_bytes).hexdigest()[:16]
+
+    if client_id != expected_id:
+        raise APIError(400, f"Client ID '{client_id}' does not match key hash '{expected_id}'")
 
     # 3. If anything is wrong, raise APIError(400, ...). Otherwise return
     #    (handle_register will store the user).
