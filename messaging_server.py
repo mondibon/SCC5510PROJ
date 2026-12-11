@@ -252,7 +252,7 @@ def setup_server_security(httpd: ThreadingHTTPServer, host: str) -> ThreadingHTT
     #    the public part (see the client's server_options).
 
     cert_path = "server_cert.pem"
-    key_path = "server_cert.pem"
+    key_path = "server_key.pem"
     generate_server_cert_if_missing(cert_path, key_path)
 
     # 3. Wrap httpd so the connection is protected, and return it.
@@ -261,7 +261,8 @@ def setup_server_security(httpd: ThreadingHTTPServer, host: str) -> ThreadingHTT
     context.load_cert_chain(certfile = cert_path, keyfile = key_path)
 
     httpd.socket = context.wrap_socket(httpd.socket, server_side= True)
-    print("Server running in ")
+    print("Server running in secure mode")
+
     return httpd  
 
     raise NotImplementedError("TODO: setup_server_security")
