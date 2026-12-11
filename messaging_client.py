@@ -288,8 +288,6 @@ class MessagingClient:
     # ----------------------------------------------------------------------
 
     def create_identity(self, name: str) -> None:
-        # Generate client id
-        client_id = secrets.token_hex(8)
 
         # 1. Generate this user's long-term key pair(s).
         # <your key generation here>
@@ -328,7 +326,10 @@ class MessagingClient:
         #    by load_keys. 
         # public_info holds ONLY public values: it is sent to the server and to other users.
 
-        self.public_info = {"dh_public_key": b64e(dh_pub_bytes), "sign_public_key": b64e(sign_pub_bytes)}
+        self.public_info = {
+            "dh_public_key": b64e(dh_pub_bytes),
+            "sign_public_key": b64e(sign_pub_bytes)
+        }
 
         self.state.update({
             "identity_priv": b64e(sign_priv_bytes),
@@ -343,11 +344,11 @@ class MessagingClient:
         #    user, given this ID, could check that keys claiming to be yours
         #    really are (see verify_contact_keys).
 
-        client_id = hashlib.sha256(dh_pub_bytes).hexdigest()[:16]  # Example: derive client ID from public key (SR4)
-
+        client_id = hashlib.sha256(sign_pub_bytes).hexdigest()[:16]  # Example: derive client ID from public key (SR4)
         self.state["client_id"] = client_id   # <set this>
 
         # 4. Rebuild the key objects (and run on every later start too).
+        self.save_state()
         self.load_keys()
     
         # raise NotImplementedError("TODO: create_identity")

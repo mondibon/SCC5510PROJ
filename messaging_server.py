@@ -257,16 +257,21 @@ def get_caller(req: Request) -> str:
             raise APIError(401, "unknown client ID")
 
         public_info = user_record.get("public_info", user_record)
-        signature_public_b64 = public_info.get("signature_public_key")
+        signature_public_b64 = public_info.get("sign_public_key")
 
     if not signature_public_b64:
         raise APIError(401, "missing signature public key in public info")
 
-    body = req.get_data() if hasattr(req, 'get_data') else (req.body or b"")
-    path = req.path.encode("utf-8")
+    raw_body = getattr(req, "raw_body", b"") 
+    if isinstance(raw_body, str): 
+        raw_body = raw_body.encode("utf-8") 
+    elif not isinstance(raw_body, bytes): 
+        raw_body = b""
+
+    path = req.path if hasattr(req, 'path') else getattr(req.url, 'path', '')
     method = req.method.upper()
 
-    msg_to_verify = f"{method}:{path}:{timestamp_str}".encode("utf-8") + b":" + body
+    msg_to_verify = f"{method}:{path}:{timestamp_str}".encode("utf-8") + b":" + raw_body
 
     # 3. If the proof is valid, return the client ID. If anything is missing or
     #    fails, raise APIError(401). You may add endpoints to ROUTES if your
@@ -453,11 +458,28 @@ def check_envelope(caller: str, envelope: dict) -> None:
     This is access control at the server. Recipients must still check for
     themselves who a message came from (see the client's unprotect_message).
     """
+
+    if not isinstance(envelope, dict):
+        raise APIError(400, "Envelope must be a dictionary")
+
+    sender = envelope.get("from")
+    recipient = envelope.get("to")
+
     # 1. Compare the envelope's "from" field with caller.
+
+    if not sender or sender != caller:
+        raise APIError(403, f"Envelope from '{sender}' does not match caller '{caller}'")
 
     # 2. If they do not match, raise APIError(403, ...) so a user cannot send
     #    messages in another user's name. Add any other checks your design
     #    needs. Otherwise return (handle_send will queue the message).
+
+    if not recipient or not isinstance(recipient, str):
+        raise APIError(400, "Envelope missing 'to' recipient id")
+
+    if "ciphertext" not in envelope or "nonce" not in envelope:
+        raise APIError(400, "Envelope missing payload fields ('ciphertext' or 'nonce')")
+    
     return None
     raise NotImplementedError("TODO: check_envelope")
 
@@ -585,3 +607,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
