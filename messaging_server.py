@@ -91,10 +91,18 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import os 
 import time
+import datetime
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import ed25519
 import hashlib
+import ipaddress
+import ssl
+from cryptography import x509
+from cryptography.x509.oid import NameOID
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 # ===========================================================================
 # TODO: Add any imports you need here.
@@ -183,6 +191,45 @@ MAILBOXES = {}           # client ID -> list of envelopes waiting for collection
 # URL_SCHEME and server_options; the two must match.
 # ----------------------------------------------------------------------
 
+# HELPER FUNCTION FOR WHEN CERTIFICATES ARE MISSING 
+def generate_server_cert_if_missing(cert_path: str = "server_cert.pem", key_path: str = "server_key.pem") -> None: 
+
+    if os.path.exists(cert_path) and os.path.exists(key_path): 
+        return # Files exist; reuse existing identity 
+    
+    # 1. Generate 2048-bit RSA private key 
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048) 
+    
+    # 2. Build self-signed certificate with SAN for localhost & 127.0.0.1 (Lab 8) 
+    subject = issuer = x509.Name([ 
+        x509.NameAttribute(NameOID.COMMON_NAME, "localhost"), ]) 
+    
+    now = datetime.datetime.now(datetime.timezone.utc) 
+    cert = ( x509.CertificateBuilder() 
+            .subject_name(subject) 
+            .issuer_name(issuer) 
+            .public_key(key.public_key()) 
+            .serial_number(x509.random_serial_number()) 
+            .not_valid_before(now - datetime.timedelta(minutes=5)) 
+            .not_valid_after(now + datetime.timedelta(days=365)) 
+            .add_extension( x509.SubjectAlternativeName([ 
+                x509.DNSName("localhost"), 
+                x509.IPAddress(ipaddress.ip_address("127.0.0.1")), 
+            ]), 
+            critical=False, 
+        ) 
+        .sign(key, hashes.SHA256()) 
+    ) 
+    
+    # 3. Save private key and certificate to disk 
+    with open(key_path, "wb") as f: 
+        f.write(key.private_bytes( encoding=serialization.Encoding.PEM, 
+                                  format=serialization.PrivateFormat.TraditionalOpenSSL, 
+                                  encryption_algorithm=serialization.NoEncryption(), )) 
+        
+    with open(cert_path, "wb") as f: 
+        f.write(cert.public_bytes(serialization.Encoding.PEM))
+
 def setup_server_security(httpd: ThreadingHTTPServer, host: str) -> ThreadingHTTPServer:
     """
     Protect the channel between the server and its clients, and return the
@@ -195,12 +242,26 @@ def setup_server_security(httpd: ThreadingHTTPServer, host: str) -> ThreadingHTT
     #    proves its identity with external data, create the data and any 
     #    cryptographic keys here. 
 
+    if INSECURE:
+        print("Server running in insecure mode")
+        return httpd
+
     # 2. Create any files in the current working directory, only if they are
     #    missing, and reuse them if they already exist (so the identity does
     #    not change each start). Keep private files private; clients will need
     #    the public part (see the client's server_options).
 
+    cert_path = "server_cert.pem"
+    key_path = "server_cert.pem"
+    generate_server_cert_if_missing(cert_path, key_path)
+
     # 3. Wrap httpd so the connection is protected, and return it.
+
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(certfile = cert_path, keyfile = key_path)
+
+    httpd.socket = context.wrap_socket(httpd.socket, server_side= True)
+    print("Server running in ")
     return httpd  
 
     raise NotImplementedError("TODO: setup_server_security")

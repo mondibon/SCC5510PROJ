@@ -115,9 +115,6 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 import hashlib
 import time
 
-#temp key 
-
-STATIC_KEY = b"12345678901234567890123456789012"
 # ===========================================================================
 # TODO: Add any imports you need here.
 # You may use any standard Python libraries.
@@ -575,7 +572,6 @@ class MessagingClient:
         #    to repeat this, and so it survives a restart. Then return it.tImplementedError("TODO: agree_key")
 
         self.state["keys"][peer_id] = b64e(derived_key)
-        print(self.state["keys"][peer_id])
 
         return derived_key
         raise NotImplementedError("TODO: agree_key")
@@ -602,7 +598,6 @@ class MessagingClient:
         #    the same key, and use an authenticated mode (not ECB, not plain
         #    CBC/CTR).
 
-        envelope = self.protect_message(peer_id, text, key_bytes)
 
         # 3. Put it in an envelope (a dict) that includes "from" (your client
         #    ID) and "to" (peer_id), plus whatever the recipient needs to
